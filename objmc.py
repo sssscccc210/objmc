@@ -1,6 +1,5 @@
 import sys
 import os
-from typing import Optional
 
 os.system("mode con: cols=60 lines=30")
 os.system("title objmc output")
@@ -138,9 +137,9 @@ parser.add_argument(
 )
 parser.add_argument(
     "--compression",
-    type=Optional[bool],
-    help="Compression mode: true/false",
-    default=autorotate,
+    type=lambda v: {"true": True, "false": False, "auto": None}[v.lower()],
+    help="Compression mode: true/false/auto",
+    default=None,
 )
 parser.add_argument(
     "--autoplay",
