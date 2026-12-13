@@ -26,7 +26,7 @@ ivec4 qFace[4] = ivec4[4](subgroupQuadBroadcast(ivec4(topleft, uvoffset), 0), su
 #endif
 //if topleft marker is correct
 ivec4 marker = ivec4(round(texelFetch(Sampler0, topleft, 0)*255));
-if (marker == ivec4(12,34,56,78)) {
+if (marker == ivec4(12,34,56,78) || marker == ivec4(12,34,56,79)) {
     compression = marker.a == 79;
     isCustom = 1;
     // header
