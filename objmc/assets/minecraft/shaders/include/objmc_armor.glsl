@@ -19,7 +19,7 @@ face = (id / 4);
 int body = face / 6;
 int corner = id % 4;
 
-ivec4 marker = ivec4(texelFetch(Sampler0, ivec2(0), 0)*255);
+ivec4 marker = ivec4(round(texelFetch(Sampler0, ivec2(0), 0)*255));
 if (marker == ivec4(12,34,56,78) || marker == ivec4(12,34,56,79)) {
     compression = marker.a == 79;
     isCustom = 1;
@@ -74,7 +74,7 @@ if (marker == ivec4(12,34,56,78) || marker == ivec4(12,34,56,79)) {
     if (((isGUI == 0) && visibility.x) || (bool(isGUI) && visibility.z)) {
         //colorbehavior
         if (colorbehavior == 219) { //animation frames 0-8388607
-            tcolor = (int(Color.r*255)*65536)%32768 + int(Color.g*255)*256 + int(Color.b*255);
+            tcolor = (int(round(Color.r*255))*65536)%32768 + int(round(Color.g*255))*256 + int(round(Color.b*255));
             //interpolation disabled past 8388608, suso's idea to define starting tick with color
             autoplay = (Color.r <= 0.5);
         } else {
@@ -85,31 +85,31 @@ if (marker == ivec4(12,34,56,78) || marker == ivec4(12,34,56,79)) {
             vec2 thue = vec2(0, 255./256.);
             switch ((colorbehavior>>6)&7) { //first 3 bits, r
                 //time
-                case 3: tcolor = tcolor*256 + int(Color.r*255); break;
+                case 3: tcolor = tcolor*256 + int(round(Color.r*255)); break;
                 //scale
-                case 4: tscale.x = Color.r*255; tscale.y *= 256; break;
+                case 4: tscale.x = round(Color.r*255); tscale.y *= 256; break;
                 //hue
-                case 5: thue.x = Color.r*255; thue.y *= 256; break;
+                case 5: thue.x = round(Color.r*255); thue.y *= 256; break;
                 //hurt tint
                 case 6: if (Color.r != 0) overlayColor = vec4(1,0.7,0.7,1); break;
             }
             switch ((colorbehavior>>3)&7) { //second 3 bits, g
                 //time
-                case 3: tcolor = tcolor*256 + int(Color.g*255); break;
+                case 3: tcolor = tcolor*256 + int(round(Color.g*255)); break;
                 //scale
-                case 4: tscale.x = tscale.x*256 + Color.g*255; tscale.y *= 256; break;
+                case 4: tscale.x = tscale.x*256 + round(Color.g*255); tscale.y *= 256; break;
                 //hue
-                case 5: thue.x = thue.x*256 + Color.g*255; thue.y *= 256; break;
+                case 5: thue.x = thue.x*256 + round(Color.g*255); thue.y *= 256; break;
                 //hurt tint
                 case 6: if (Color.g != 0) overlayColor = vec4(1,0.7,0.7,1); break;
             }
             switch (colorbehavior&7) { //third 3 bits, b
                 //time
-                case 3: tcolor = tcolor*256 + int(Color.b*255); break;
+                case 3: tcolor = tcolor*256 + int(round(Color.b*255)); break;
                 //scale
-                case 4: tscale.x = tscale.x*256 + Color.b*255; tscale.y *= 256; break;
+                case 4: tscale.x = tscale.x*256 + round(Color.b*255); tscale.y *= 256; break;
                 //hue
-                case 5: thue.x = thue.x*256 + Color.b*255; thue.y *= 256; break;
+                case 5: thue.x = thue.x*256 + round(Color.b*255); thue.y *= 256; break;
                 //hurt tint
                 case 6: if (Color.b != 0) overlayColor = vec4(1,0.7,0.7,1); break;
             }
