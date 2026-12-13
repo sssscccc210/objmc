@@ -1,3 +1,11 @@
+## What is new on this forked branch?
+
+Fixed an issue so that models now display correctly even on Intel integrated GPUs and similar hardware!
+
+（Intel内蔵GPU等でも正常に表示されるように修正しました。）
+
+---
+
 i cannot guarantee modded compatibility. core shaders are a vanilla resourcepack feature, if a mod breaks this vanilla feature its likely a decision by the mod creator.
 
 # usage:
