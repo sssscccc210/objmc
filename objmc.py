@@ -324,9 +324,13 @@ def indexobj(o, frame, nframes, nfaces):
 # https://github.com/Godlander/objmc/issues/113
 
 
-# number of empty faces to add, so nvertices (faces * 4) is not a multiple of 256
+# number of empty faces to add: the face count has to be even (faces are paired in the shader)
+# and nvertices (faces * 4) must not be a multiple of 256
 def facepadding(nfaces):
-    return 1 if nfaces * 4 % 256 == 0 else 0
+    pad = nfaces % 2
+    if (nfaces + pad) * 4 % 256 == 0:
+        pad += 2
+    return pad
 
 
 # add zero size faces to the end of the current frame
@@ -363,9 +367,12 @@ js = {}
 
 
 def newelement(out, index, x, y, ty):
+    # every second face is twice as tall. the shader compares neighboring faces to
+    # recover rotation and scale on gpus (intel) that only see 2 corners of a face at once.
+    # needs the matching objmc_main.glsl
     cube = {
         "from": [8, 0, 8],
-        "to": [24, 16, 8],
+        "to": [24, 32 if index % 2 == 1 else 16, 8],
         "faces": {
             "north": {
                 "uv": getheader(out, index, x, y, ty),

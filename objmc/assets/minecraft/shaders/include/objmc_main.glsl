@@ -18,6 +18,12 @@ t[0] = ivec4(round(texelFetch(Sampler0, uv, 0)*255));
 ivec2 uvoffset = ivec2(t[0].r*256 + t[0].g, t[0].b*256 + t[0].a);
 //find and read topleft pixel
 ivec2 topleft = uv - uvoffset;
+#ifdef ENTITY
+//read the other vertices here, outside of any branch, so every lane takes part
+vec3 qPos[4] = vec3[4](subgroupQuadBroadcast(Pos, 0), subgroupQuadBroadcast(Pos, 1), subgroupQuadBroadcast(Pos, 2), subgroupQuadBroadcast(Pos, 3));
+int qVert[4] = int[4](subgroupQuadBroadcast(gl_VertexID, 0), subgroupQuadBroadcast(gl_VertexID, 1), subgroupQuadBroadcast(gl_VertexID, 2), subgroupQuadBroadcast(gl_VertexID, 3));
+ivec4 qFace[4] = ivec4[4](subgroupQuadBroadcast(ivec4(topleft, uvoffset), 0), subgroupQuadBroadcast(ivec4(topleft, uvoffset), 1), subgroupQuadBroadcast(ivec4(topleft, uvoffset), 2), subgroupQuadBroadcast(ivec4(topleft, uvoffset), 3));
+#endif
 //if topleft marker is correct
 ivec4 marker = ivec4(round(texelFetch(Sampler0, topleft, 0)*255));
 if (marker == ivec4(12,34,56,78)) {
@@ -62,6 +68,70 @@ if (marker == ivec4(12,34,56,78)) {
     vec2 autorotate = vec2(getb(t[6].r, 6, 1), getb(t[6].r, 5, 1));
     bvec3 visibility = bvec3(getb(t[6].r, 4), getb(t[6].r, 3), getb(t[6].r, 2));
     int colorbehavior = getb(t[6].r, 0, 1)*256 + t[6].g;
+
+    //every second face of the block models is twice as tall (to: [24,32,8])
+    int faceid = (uvoffset.y-1) * size.x + uvoffset.x;
+    float tall = float(1 + (faceid & 1));
+#ifdef ENTITY
+    //face origin (corner 2) and its x/y edges, with corners 0:X+tall*Y 1:X 2:0 3:tall*Y
+    vec3 faceO = Pos, faceX = vec3(0), faceY = vec3(0);
+    bool faceok = false;
+    int firstvert = gl_VertexID - corner;
+    if (qVert[0] == firstvert && qVert[1] == firstvert+1 && qVert[2] == firstvert+2 && qVert[3] == firstvert+3) {
+        //all 4 corners of this face share a subgroup quad (nvidia)
+        faceO = qPos[2];
+        faceX = qPos[1] - qPos[2];
+        faceY = (qPos[3] - qPos[2]) / tall;
+        faceok = true;
+    } else {
+        //intel puts even and odd vertices in separate subgroups, so a subgroup quad holds
+        //corners 0,2 (or 1,3) of two neighboring faces: combine the normal and the tall one
+        vec3 a[2] = vec3[2](vec3(0), vec3(0)); //corner 0 or 1 of normal, tall face
+        vec3 b[2] = vec3[2](vec3(0), vec3(0)); //corner 2 or 3 of normal, tall face
+        int found = 0;
+        for (int i = 0; i < 4; i++) {
+            int f = (qFace[i].w-1) * size.x + qFace[i].z;
+            int df = f - faceid;
+            //same model, same or directly neighboring face, same corner parity
+            if (qFace[i].xy != topleft || abs(df) > 1 || qVert[i]/4 - gl_VertexID/4 != df || ((qVert[i] ^ gl_VertexID) & 1) != 0) continue;
+            int t = f & 1;
+            if (qVert[i] % 4 < 2) {a[t] = qPos[i]; found |= 1 << t;}
+            else                  {b[t] = qPos[i]; found |= 4 << t;}
+        }
+        if (found == 15) {
+            if ((corner & 1) == 0) {
+                faceO = b[0];
+                faceY = a[1] - a[0];
+                faceX = a[0] - faceO - faceY;
+            } else {
+                faceY = b[1] - b[0];
+                faceO = b[0] - faceY;
+                faceX = a[0] - faceO;
+            }
+            faceok = true;
+        }
+        //no neighbor to pair with (first or last face): estimate from its own diagonal and the normal
+        else {
+            int t = faceid & 1;
+            int own = 5 << t;
+            if ((found & own) == own) {
+                vec3 diag = a[t] - b[t];
+                vec3 side = cross(-normalize(Normal), diag);
+                float n = 1 + tall*tall;
+                if ((corner & 1) == 0) {
+                    faceX = (diag - tall*side) / n;
+                    faceY = (side + tall*diag) / n;
+                    faceO = b[t];
+                } else {
+                    faceX = (diag + tall*side) / n;
+                    faceY = (side - tall*diag) / n;
+                    faceO = a[t] - faceX;
+                }
+                faceok = true;
+            }
+        }
+    }
+#endif
 
     //time in ticks
     float time = GameTime * 24000;
@@ -137,7 +207,7 @@ if (marker == ivec4(12,34,56,78)) {
         time = autoplay ? time + duration - mod(tcolor, duration) : tcolor;
         int frame = int(time * nframes / duration) % nframes;
         //relative vertex id from unique face uv
-        int id = (((uvoffset.y-1) * size.x) + uvoffset.x) * 4 + corner;
+        int id = faceid * 4 + corner;
         id += frame * nvertices;
         //calculate height offsets
         headerheight = 1 + int(ceil(nvertices*0.25/size.x));
@@ -193,12 +263,9 @@ if (marker == ivec4(12,34,56,78)) {
         if (isHand + isGUI == 0) {
             if (any(greaterThan(autorotate,vec2(0)))) {
                 //normal estimated rotation calculation from The Der Discohund
-                vec3 vPos0 = subgroupQuadBroadcast(Pos, 0);
-                vec3 vPos1 = subgroupQuadBroadcast(Pos, 1);
-                vec3 vPos2 = subgroupQuadBroadcast(Pos, 3);
-                float scale = distance(vPos0, vPos1);
-                vPos1 = normalize(vPos0 - vPos1);
-                vPos2 = normalize(vPos0 - vPos2);
+                float scale = length(faceY);
+                vec3 vPos1 = normalize(faceY);
+                vec3 vPos2 = normalize(faceX);
                 mat3 fullRotation = mat3(vPos2, vPos1, cross(vPos2, vPos1));
                 posoffset = scale * fullRotation * posoffset;
             }
@@ -213,7 +280,13 @@ if (marker == ivec4(12,34,56,78)) {
     }
 #endif
     //final pos and uv
-    Pos = subgroupQuadBroadcast(Pos, 2) + posoffset;
+#ifdef BLOCK
+    //faces are north faces from [8,0,8], so the origin follows from the corner number
+    if (visibility.x) Pos = Pos - vec3(corner < 2 ? 1.0 : 0.0, (corner == 0 || corner == 3) ? tall : 0.0, 0.0) + posoffset;
+#else
+    //collapse the face if its transform could not be recovered
+    Pos = faceok ? faceO + posoffset : vec3(0);
+#endif
     texCoord = (vec2(topleft.x,topleft.y+headerheight) + texCoord*size)/atlasSize
                 //make sure that faces with same uv beginning/ending renders
                 + vec2(onepixel.x*0.0001*corner,onepixel.y*0.0001*((corner+1)%4));
