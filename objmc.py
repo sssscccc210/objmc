@@ -319,6 +319,29 @@ def indexobj(o, frame, nframes, nfaces):
             print(col.warn + "Found N-Gon" + col.end)
 
 
+# minecraft can discard the rgb of pixels with 0 alpha, so any header value stored in alpha
+# must not be a multiple of 256, or the model turns invisible
+# https://github.com/Godlander/objmc/issues/113
+
+
+# number of empty faces to add, so nvertices (faces * 4) is not a multiple of 256
+def facepadding(nfaces):
+    return 1 if nfaces * 4 % 256 == 0 else 0
+
+
+# add zero size faces to the end of the current frame
+def padfaces(n):
+    for i in range(n * 4):
+        data["vertices"].append(list(data["vertices"][-1]))
+
+
+# fit uvs to a texture that was extended from height old to new
+def fituvs(old, new):
+    for i, uv in enumerate(data["uvs"]):
+        v = uv[1] if 0 <= uv[1] <= 1 else uv[1] % 1
+        data["uvs"][i] = (uv[0], v * old / new) + tuple(uv[2:])
+
+
 # unique pixel uv per face with color pointing to topleft
 def getheader(out, faceid, x, y, ty):
     posx = faceid % x
@@ -511,6 +534,10 @@ def objmc(
         exit()
     tex = Image.open(texs[0])
     x, y = tex.size
+    # original height of the texture, y gets 1 extra row if it is a multiple of 256
+    imgy = y
+    if y % 256 == 0:
+        y += 1
     if x < 8:
         print(col.err + "minimum texture size is 8x8" + col.end)
         exit()
@@ -528,17 +555,31 @@ def objmc(
     )
     o = readobj(objs[0], 0)
     nfaces = len(o["faces"])
+    facepad = facepadding(nfaces)
     indexobj(o, 0, nframes, nfaces)
+    padfaces(facepad)
     if nframes > 1:
         for frame in range(1, nframes):
             o = readobj(objs[frame], nfaces)
             indexobj(o, frame, nframes, nfaces)
+            padfaces(facepad)
+    nfaces += facepad
+    if y != imgy:
+        fituvs(imgy, y)
 
     nvertices = nfaces * 4
     texheight = ntextures * y
     uvheight = math.ceil(nfaces / x)
     vpheight = math.ceil(len(data["positions"]) * 3 / x)
     vtheight = math.ceil(len(data["uvs"]) * 2 / x)
+    if vtheight % 256 == 0:
+        vtheight += 1
+    if uvheight >= 256:
+        print(
+            col.warn
+            + "too many faces for this texture width, some faces may be invisible. use a wider texture."
+            + col.end
+        )
 
     compression_enabled = (
         len(data["uvs"]) <= 255 if compression == None else compression
@@ -689,13 +730,15 @@ def objmc(
     for i in range(0, len(texs)):
         tex = Image.open(texs[i])
         nx, ny = tex.size
-        if nx != x or ny != y:
+        if nx != x or ny != imgy:
             print(col.err + "mismatched texture sizes" + col.end)
             exit()
-        if flipuv:
-            out.paste(tex, (0, 1 + uvheight + (i * y)))
-        else:
-            out.paste(ImageOps.flip(tex), (0, 1 + uvheight + (i * y)))
+        if not flipuv:
+            tex = ImageOps.flip(tex)
+        out.paste(tex, (0, 1 + uvheight + (i * y)))
+        if y != imgy:
+            # fill the extra row with a copy of the last one
+            out.paste(tex.crop((0, imgy - 1, x, imgy)), (0, 1 + uvheight + (i * y) + imgy))
 
     # generate json model elements and uv header
     global js
